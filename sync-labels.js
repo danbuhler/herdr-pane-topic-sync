@@ -17,7 +17,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 const herdr = process.env.HERDR_BIN_PATH || "herdr";
 // herdr sets HERDR_PLUGIN_STATE_DIR; the fallback is only for running this by
@@ -150,6 +150,8 @@ function normalize(value) {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+const GENERIC_TITLES = /^(?:claude code|codex|gemini|copilot|opencode|aider)$/i;
 
 function cap(str, max) {
   return str.length > max ? `${str.slice(0, max - 1).trimEnd()}…` : str;
@@ -294,12 +296,16 @@ function main() {
   const panes = json(["pane", "list"])?.result?.panes ?? [];
   const tabs = json(["tab", "list"])?.result?.tabs ?? [];
 
-  // paneId -> { topic, agent } for agent panes that have a real topic.
+  // paneId -> { topic, agent, cwd } for agent panes. A pane with no topic yet
+  // (agent just launched, no prompt sent) is named after its directory instead.
   const info = new Map();
   for (const p of panes) {
     if (!p.agent) continue;
-    const topic = normalize(p.terminal_title_stripped);
-    if (topic) info.set(p.pane_id, { topic, agent: p.agent });
+    const cwd = basename((p.foreground_cwd || p.cwd || "").replace(/[\\/]+$/, ""));
+    let topic = normalize(p.terminal_title_stripped);
+    // Startup titles like "Claude Code" carry no task info: use the directory.
+    if (!topic || GENERIC_TITLES.test(topic) || topic.toLowerCase() === p.agent.toLowerCase()) topic = cwd;
+    if (topic) info.set(p.pane_id, { topic, agent: p.agent, cwd });
   }
 
   // Group panes by tab (list order).
@@ -340,7 +346,7 @@ function main() {
         const meta = info.get(p.pane_id);
         if (!meta) continue; // not an agent pane right now; its history stays put
         const label = cap(
-          applyFormat(cfg.pane_format, { topic: meta.topic, agent: meta.agent, workspace: wsLabel(p.workspace_id) }),
+          applyFormat(cfg.pane_format, { topic: meta.topic, agent: meta.agent, cwd: meta.cwd, workspace: wsLabel(p.workspace_id) }),
           cfg.max_label_length,
         );
         // `pane list` omits `label` entirely when unset; normalize that to null.
@@ -391,6 +397,7 @@ function main() {
           applyFormat(cfg.tab_format, {
             topic: m.topic,
             agent: m.agent,
+            cwd: m.cwd,
             n: orderInWs.get(tabId) ?? "",
             workspace: wsLabel(wsId),
           }),
