@@ -27,6 +27,10 @@ on = "pane.focused"
 command = ["bun", "sync-labels.js"]
 
 [[events]]
+on = "tab.created"
+command = ["bun", "sync-labels.js"]
+
+[[events]]
 on = "pane.created"
 command = ["bun", "sync-labels.js"]
 
